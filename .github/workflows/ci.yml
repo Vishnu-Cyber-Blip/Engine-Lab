@@ -41,8 +41,27 @@ jobs:
         # A gate that only runs on one developer's machine is not a gate.
         run: python scripts/check_rules.py enginelab
 
+      - name: Record the resolved dependency set
+        # The matrix resolves different scientific stacks per Python version --
+        # numpy and scipy both require >=3.12 for their current releases -- so a
+        # failure on one row and not another usually starts here.
+        shell: bash
+        run: python -m pip list
+
       - name: Tests
-        run: python -m pytest -q
+        shell: bash
+        run: |
+          set +e
+          python -m pytest -q -rA 2>&1 | tee pytest_out.txt
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            # Emit the tail as an annotation. Annotations are visible on the run
+            # page without downloading logs, which otherwise needs admin rights
+            # on the repository.
+            printf '::error title=pytest failed (exit %s)::%s\n' \
+              "$code" "$(tail -n 60 pytest_out.txt | sed ':a;N;$!ba;s/\n/%0A/g')"
+          fi
+          exit "$code"
 
   clean-install:
     name: no-extras install runs Tier 0
