@@ -1,0 +1,94 @@
+wing: rps
+rooms:
+- name: rules
+  description: >-
+    The CLAUDE.md directive and the machine gate that enforces it. R1-R10,
+    the scope gate, honesty requirements, and check_rules.py with its tests.
+  keywords:
+  - CLAUDE.md
+  - rule
+  - R1
+  - R10
+  - differentiated
+  - exemption
+  - checker
+  - gate
+  - scope
+  - prohibited
+  - enforcement
+
+- name: decisions
+  description: >-
+    Resolved design decisions and the measurements that settled them:
+    Churchill vs fluids, the xarray complex-cast finding, the throat-area
+    reformulation, check_partials step scaling, and the open questions.
+  keywords:
+  - decision
+  - trade-off
+  - measured
+  - benchmark
+  - conflict
+  - amendment
+  - open question
+  - rationale
+
+- name: physics
+  description: >-
+    Engine physics: ideal rocket theory, the Tier-0 nozzle and chemistry,
+    the C1 smooth primitives, Churchill friction, and the solver protocol.
+  keywords:
+  - nozzle
+  - isentropic
+  - thrust
+  - Isp
+  - c_star
+  - mach
+  - area ratio
+  - chamber
+  - combustion
+  - churchill
+  - friction
+  - smooth
+  - complex-step
+  - derivative
+  - solver
+
+- name: core
+  description: >-
+    The core spine: schema and design variables, EngineState with its
+    confidence labels and uncertainty bands, units, registry, cache
+    invalidation, and error types.
+  keywords:
+  - EngineSpec
+  - EngineState
+  - schema
+  - design variable
+  - units
+  - pint
+  - registry
+  - cache
+  - fingerprint
+  - confidence
+  - uncertainty
+  - pydantic
+
+- name: packaging
+  description: >-
+    Reusability as an installable module: optional extras, lazy imports,
+    the no-extras acceptance criterion, the public API surface, and the
+    OpenMDAO bridge.
+  keywords:
+  - pyproject
+  - extra
+  - install
+  - import
+  - api
+  - openmdao
+  - group
+  - package
+  - dependency
+  - lazy
+
+- name: general
+  description: Anything that does not belong in the rooms above.
+  keywords: []

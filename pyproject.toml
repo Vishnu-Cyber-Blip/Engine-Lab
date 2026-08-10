@@ -1,0 +1,81 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "enginelab"
+version = "0.1.0.dev0"
+description = "Multi-fidelity MDO module for pressure-fed liquid rocket engines"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+keywords = [
+    "rocket", "propulsion", "MDO", "optimization", "OpenMDAO",
+    "liquid rocket engine", "nozzle", "regenerative cooling",
+]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Typing :: Typed",
+]
+
+# Base install: pure-Python or universally-wheeled only. Nothing here needs a
+# compiler. `pip install enginelab` must run a Tier-0 evaluation end to end on a
+# clean machine -- see CLAUDE.md section 7, and tests/test_packaging.py.
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "pydantic>=2.7",
+    "pint>=0.24",
+    "platformdirs>=4.0",
+]
+
+[project.optional-dependencies]
+# OpenMDAO is imported lazily inside as_om_group(); it must never be a
+# module-level import, or the no-extras acceptance test breaks.
+om = ["openmdao>=3.40"]
+
+# rocketcea needs a Fortran compiler at install time (gfortran) and fails on
+# clean machines -- CLAUDE.md section 10. That is exactly why it is an extra.
+cea = ["rocketcea>=1.2"]
+
+props = ["CoolProp>=6.6", "cantera>=3.0", "thermo>=0.3", "fluids>=1.0"]
+surrogate = ["smt>=2.5"]
+sens = ["SALib>=1.5"]
+cache = ["diskcache>=5.6"]
+
+# xarray is an output-boundary convenience, not an in-loop dependency. Keeping
+# it out of the base install stops the hot path from quietly coming to rely on
+# it, and spares consumers the pandas dependency chain for a Tier-0 estimate.
+xr = ["xarray>=2024.1"]
+
+test = [
+    "pytest>=8.0",
+    "hypothesis>=6.100",
+    "pytest-regressions>=2.5",
+    "xarray>=2024.1",
+    # Validation-only reference for core.smooth.churchill_1977. It cannot be
+    # reached under complex-step (math.log), which is why it is a test
+    # dependency and never a physics/ one -- see CLAUDE.md R3.
+    "fluids>=1.0",
+]
+
+all = [
+    "enginelab[om,cea,props,surrogate,sens,cache,xr]",
+]
+
+[tool.hatch.build.targets.wheel]
+# scripts/ and tests/ sit outside the package and are excluded by naming the
+# package explicitly. check_rules.py is a developer gate, not runtime code.
+packages = ["enginelab"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error::RuntimeWarning"]

@@ -1,0 +1,14 @@
+# Normalise line endings. Developed on Windows, CI runs on Ubuntu; without this
+# every file churns between CRLF and LF and diffs become unreadable.
+* text=auto eol=lf
+
+# Keep these LF regardless of platform.
+*.py    text eol=lf
+*.md    text eol=lf
+*.toml  text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+
+# The licence is a legal document; never let a filter touch it.
+LICENSE -text
+NOTICE  -text

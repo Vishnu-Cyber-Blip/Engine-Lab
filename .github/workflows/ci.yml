@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: gate + tests (py${{ matrix.python }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.11", "3.12", "3.13"]
+        include:
+          # The project is developed on Windows; keep one job honest about it.
+          - os: windows-latest
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Install with test and OpenMDAO extras
+        # Not [all]: rocketcea needs a Fortran compiler, and CEA is not on any
+        # code path yet. Adding it here would make CI fail for a reason that has
+        # nothing to do with the change under test.
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[test,om,xr]"
+
+      - name: CLAUDE.md rule check (R1-R10)
+        # A gate that only runs on one developer's machine is not a gate.
+        run: python scripts/check_rules.py enginelab
+
+      - name: Tests
+        run: python -m pytest -q
+
+  clean-install:
+    name: no-extras install runs Tier 0
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Build a wheel, install it bare, run Tier 0 from outside the repo
+        # The acceptance criterion from CLAUDE.md section 7. The in-process
+        # packaging tests approximate this by blocking imports; only this proves
+        # a dependency is genuinely absent rather than merely unimported.
+        run: python scripts/check_clean_install.py

@@ -1,0 +1,19 @@
+# CLAUDE.md section 16. The rule check is a gate, not a linter suggestion.
+repos:
+  - repo: local
+    hooks:
+      - id: claude-md-rules
+        name: CLAUDE.md rule check (R1-R10)
+        entry: python scripts/check_rules.py enginelab
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      # The checker has its own tests, and they run whenever it changes. Its
+      # first version shipped untested and carried six defects.
+      - id: claude-md-rules-tests
+        name: rule checker self-test
+        entry: python -m pytest tests/test_check_rules.py -q
+        language: system
+        pass_filenames: false
+        files: ^(scripts/check_rules\.py|tests/test_check_rules\.py)$

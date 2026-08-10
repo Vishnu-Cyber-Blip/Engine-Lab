@@ -1,0 +1,36 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python bytecode and build artefacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Test and tooling caches
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# enginelab's own content-addressed cache, if pointed at the repo
+.enginelab_cache/
+
+# OpenMDAO writes a <problem>_out/reports/ tree (n2.html, inputs.html) beside
+# whatever invoked it. Generated artefacts, and large enough to swamp anything
+# that indexes the repo.
+*_out/
+reports/
+
+# Editor
+.vscode/
+.idea/
+*.swp
+
+# Machine-local Claude Code permissions — personal to one checkout, not shared.
+.claude/settings.local.json
