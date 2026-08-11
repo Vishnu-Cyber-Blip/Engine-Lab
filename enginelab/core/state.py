@@ -47,8 +47,6 @@ __all__ = ["Confidence", "QuantityMeta", "EngineState"]
 #: ``screening_only``  a rule of thumb for rejecting bad designs, NOT a prediction
 Confidence = Literal["predicted", "correlated", "screening_only"]
 
-_EMPTY: Mapping[str, Any] = MappingProxyType({})
-
 
 @dataclass(frozen=True, slots=True)
 class QuantityMeta:
@@ -76,8 +74,14 @@ class EngineState:
     keeps a later move to JAX reverse-mode mechanical.
     """
 
-    values: Mapping[str, Any] = field(default=_EMPTY)
-    meta: Mapping[str, QuantityMeta] = field(default=_EMPTY)
+    # default_factory, not default=MappingProxyType({}): Python 3.11's
+    # dataclasses rejects any unhashable default, and mappingproxy is
+    # unhashable, so a shared frozen default raises at import time there. 3.12
+    # relaxed the check, which is why this only ever failed on one CI row.
+    # __post_init__ re-wraps whatever arrives, so a plain dict is the right
+    # default -- the instance still ends up holding a mappingproxy.
+    values: Mapping[str, Any] = field(default_factory=dict)
+    meta: Mapping[str, QuantityMeta] = field(default_factory=dict)
 
     # -- R1 failure contract ------------------------------------------------
     converged: bool = True
