@@ -1,0 +1,79 @@
+name: Publish to PyPI
+
+# Fires when a GitHub Release is published. Uses PyPI Trusted Publishing (OIDC),
+# so there is no API token stored in this repository and none to leak. Configure
+# it once at https://pypi.org/manage/account/publishing/ with:
+#
+#   owner            Vishnu-Cyber-Blip
+#   repository       Engine-Lab
+#   workflow name    release.yml
+#   environment      pypi
+#
+# PyPI burns a version number permanently -- deleting a release does not free it
+# for reuse -- so `version` in pyproject.toml is bumped before tagging, never
+# rewritten afterwards.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: build and verify the distribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m pip install -e ".[test,om,xr]"
+
+      # Publishing something that fails its own gate would be worse than not
+      # publishing at all, so the checks run here too rather than trusting that
+      # CI happened to be green on this commit.
+      - name: CLAUDE.md rule check (R1-R10)
+        run: python scripts/check_rules.py enginelab
+
+      - name: Type check
+        run: python -m mypy
+
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - name: Verify metadata renders on PyPI
+        # --strict fails on a README that PyPI would refuse to render, which is
+        # otherwise only discovered after the version is already burned.
+        run: python -m twine check --strict dist/*
+
+      - name: Confirm the bare wheel still runs Tier 0
+        run: python scripts/check_clean_install.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: upload to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      # The only credential involved: a short-lived OIDC token minted per run.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@v1.14.2

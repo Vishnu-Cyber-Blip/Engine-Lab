@@ -4,8 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "enginelab"
-version = "0.1.0.dev0"
-description = "Multi-fidelity MDO module for pressure-fed liquid rocket engines"
+# A release version, not 0.1.0.dev0: pip skips pre-releases unless asked with
+# --pre, so a .dev version would make `pip install enginelab` fail to find
+# anything. Note that PyPI burns a version number permanently -- deleting a
+# release does not free it for reuse -- so this is bumped, never rewritten.
+version = "0.1.0"
+description = "Differentiable design-point model for pressure-fed liquid rocket engines"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -36,6 +40,12 @@ dependencies = [
     "pint>=0.24",
     "platformdirs>=4.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Vishnu-Cyber-Blip/Engine-Lab"
+Repository = "https://github.com/Vishnu-Cyber-Blip/Engine-Lab"
+Issues = "https://github.com/Vishnu-Cyber-Blip/Engine-Lab/issues"
+Changelog = "https://github.com/Vishnu-Cyber-Blip/Engine-Lab/releases"
 
 [project.optional-dependencies]
 # OpenMDAO is imported lazily inside as_om_group(); it must never be a
