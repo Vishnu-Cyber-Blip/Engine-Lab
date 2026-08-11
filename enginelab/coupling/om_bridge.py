@@ -35,15 +35,63 @@ class SolverComponent(om.ExplicitComponent):
             default={},
             desc="EngineSpec field paths exposed as OpenMDAO inputs, name -> dotted path",
         )
+        self.options.declare(
+            "factors",
+            types=dict,
+            default={},
+            desc=(
+                "Calibration factor name -> default value. Exposed as inputs so a "
+                "calibrated model is reachable from this surface too; without them "
+                "every factor is pinned at 1.0 here while api.evaluate() accepts "
+                "them, and the two public surfaces silently disagree."
+            ),
+        )
 
     def setup(self) -> None:
         solver = self.options["solver"]
+        factors = self.options["factors"]
+
         names = sorted(solver.requires) + sorted(self.options["spec_inputs"])
         for key in names:
             self.add_input(key, val=1.0)
+        # Calibration factors default to 1.0 -- an uncalibrated model saying so,
+        # not a claim of perfection (section 8).
+        for key, default in sorted(factors.items()):
+            self.add_input(key, val=default)
+        names += sorted(factors)
+
         for key in sorted(solver.provides):
-            self.add_output(key, val=1.0)
+            self.add_output(key, **self._output_metadata(solver, key))
+
         self._input_names = tuple(names)
+
+    @staticmethod
+    def _output_metadata(solver: Any, key: str) -> dict[str, Any]:
+        """Carry section 13's confidence label onto the OpenMDAO variable.
+
+        Confidence is a property of the *quantity*, not of a particular value, so
+        it is known at setup and belongs in variable metadata rather than in the
+        data flow -- which is fortunate, because OpenMDAO variables are bare
+        floats and could not carry it otherwise. Without this, "every output MUST
+        carry a confidence label" holds for ``api.evaluate`` and fails here.
+
+        The unit goes in a tag rather than OpenMDAO's ``units=``. Ours are pint
+        strings (``J/(kg K)``, ``m**2``); OpenMDAO has its own unit system with
+        its own spelling, and a silent mismatch between two unit systems is
+        precisely the class of error R7 exists to prevent. One source of truth,
+        recorded verbatim, converted deliberately if anyone needs it.
+        """
+        meta = getattr(solver, "OUTPUT_META", {}).get(key)
+        if meta is None:
+            return {"val": 1.0}
+        return {
+            "val": 1.0,
+            "tags": [
+                f"enginelab:confidence:{meta.confidence}",
+                f"enginelab:units:{meta.units or 'dimensionless'}",
+            ],
+            "desc": f"[{meta.confidence}] {meta.source}".strip(),
+        }
 
     def setup_partials(self) -> None:
         # A solver with no inputs is a source: it reads only fixed spec fields,
@@ -57,11 +105,13 @@ class SolverComponent(om.ExplicitComponent):
         # tuning to be right.
         self.declare_partials("*", "*", method="cs")
 
-    def compute(self, inputs, outputs) -> None:
+    def compute(self, inputs: Any, outputs: Any) -> None:
         solver = self.options["solver"]
         spec = _spec_with(self.options["spec"], self.options["spec_inputs"], inputs)
 
-        state = EngineState().with_values({k: inputs[k][0] for k in solver.requires})
+        seed = {k: inputs[k][0] for k in solver.requires}
+        seed.update({k: inputs[k][0] for k in self.options["factors"]})
+        state = EngineState().with_values(seed)
         result = solver.solve(spec, state)
 
         for key in solver.provides:

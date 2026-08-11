@@ -24,19 +24,25 @@ in bare SI floats, so units only appear at public boundaries.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pint
 
 __all__ = ["ureg", "Q_", "to_si", "as_quantity"]
 
 #: The process-wide registry. See the module docstring for why this is obtained
 #: rather than constructed.
-ureg: pint.UnitRegistry = pint.get_application_registry()
+#:
+#: Typed as Any: pint's get_application_registry() carries no annotations and
+#: UnitRegistry is generic, so a precise type here would be invented rather than
+#: derived. Saying Any is the honest description of what pint actually promises.
+ureg: Any = pint.get_application_registry()  # type: ignore[no-untyped-call]
 
 #: Shorthand for constructing quantities.
 Q_ = ureg.Quantity
 
 
-def as_quantity(value, unit: str):
+def as_quantity(value: Any, unit: str) -> Any:
     """Attach ``unit`` to a bare number, or verify a Quantity is compatible.
 
     Bare numbers are *assumed* to already be in ``unit`` rather than rejected,
@@ -49,7 +55,7 @@ def as_quantity(value, unit: str):
     return Q_(value, unit)
 
 
-def to_si(value, unit: str) -> float:
+def to_si(value: Any, unit: str) -> float:
     """Convert to a bare float in ``unit``, for handing into a numeric core.
 
     Use this at the entry of a solver, once, and work in bare SI thereafter.

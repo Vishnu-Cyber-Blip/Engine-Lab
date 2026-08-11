@@ -11,6 +11,8 @@ stalls) wrapped around the participants -- never a hand-written iteration (R8).
 
 from __future__ import annotations
 
+from typing import Any
+
 import openmdao.api as om
 
 from enginelab.core.registry import resolve_order
@@ -52,15 +54,22 @@ def build_tier0_group(spec: EngineSpec) -> om.Group:
             for name, path in TIER0_SPEC_INPUTS.items()
             if name in _spec_fields_used(solver)
         }
+        # Correction factors default to 1.0 -- uncalibrated, and saying so. They
+        # are exposed as inputs so a consumer can drive them from a calibration
+        # fit; without this a calibrated model is reachable through
+        # api.evaluate(initial=...) but not through this surface.
+        factors = {name: 1.0 for name in getattr(solver, "calibration_factors", ())}
         group.add_subsystem(
             solver.name.replace(".", "_"),
-            SolverComponent(solver=solver, spec=spec, spec_inputs=spec_inputs),
+            SolverComponent(
+                solver=solver, spec=spec, spec_inputs=spec_inputs, factors=factors
+            ),
             promotes=["*"],
         )
     return group
 
 
-def _spec_fields_used(solver) -> frozenset[str]:
+def _spec_fields_used(solver: Any) -> frozenset[str]:
     """Which optimizer-driven spec fields a solver reads.
 
     Declared per solver rather than inferred: inferring it would mean parsing the

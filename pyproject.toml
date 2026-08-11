@@ -58,6 +58,7 @@ xr = ["xarray>=2024.1"]
 
 test = [
     "pytest>=8.0",
+    "mypy>=1.11",
     "hypothesis>=6.100",
     "pytest-regressions>=2.5",
     "xarray>=2024.1",
@@ -79,3 +80,27 @@ packages = ["enginelab"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["error::RuntimeWarning"]
+
+# The wheel ships py.typed and the "Typing :: Typed" classifier. That is a promise
+# to every consumer's type checker, and an unchecked promise is exactly the
+# pattern that let requires-python = ">=3.11" stay false until CI looked.
+[tool.mypy]
+# python_version is deliberately NOT pinned to 3.11. Pinning it makes mypy parse
+# numpy's own stubs under 3.11 rules, and numpy 2.3 writes them with PEP 695
+# `type` statements, so the check dies inside a dependency before reaching our
+# code. It would not have bought much regardless: the one real 3.11 break we hit
+# was a dataclass check that happens at runtime, which is CI's job, not mypy's.
+files = ["enginelab"]
+strict = true
+# openmdao, pint and rocketcea ship no stubs. Their absence is a fact about them,
+# not about this package, so it must not be allowed to mask our own errors.
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# coupling/ subclasses om.ExplicitComponent, which is untyped, so every method
+# signature there is checked against Any and strict mode has nothing to bite on.
+# Relaxed deliberately and only here -- core/ and physics/ stay strict, which is
+# where the protocol, the schema and the differentiated paths live.
+module = ["enginelab.coupling.*"]
+disallow_subclassing_any = false
+disallow_untyped_calls = false

@@ -117,15 +117,107 @@ def test_partials_are_declared_with_complex_step_not_fd(spec):
     assert methods == {"cs"}
 
 
-def test_source_component_without_inputs_is_handled(spec):
-    """FrozenChemistry reads only fixed spec fields, so it has no inputs at all.
+def test_component_without_inputs_is_handled(spec):
+    """``declare_partials('*', '*')`` with no inputs is an error, not an empty set.
 
-    ``declare_partials('*', '*')`` is an error in that case rather than an empty
-    set, which is why the adapter guards it.
+    Nothing in the Tier-0 chain is input-less any more -- FrozenChemistry now
+    takes eta_cstar -- so the guard is exercised with a synthetic solver rather
+    than left uncovered.
     """
+    from enginelab.core.state import EngineState, QuantityMeta
+    from enginelab.coupling.om_bridge import SolverComponent
+
+    class _Constant:
+        name, version, fidelity = "constant", "1.0", 0
+        requires = spec_requires = calibration_factors = frozenset()
+        provides = frozenset({"k"})
+        OUTPUT_META = {"k": QuantityMeta("", "predicted", source="a constant")}
+
+        def solve(self, spec, state):
+            return state.with_values({"k": 42.0}, self.OUTPUT_META)
+
+    prob = om.Problem()
+    prob.model.add_subsystem("c", SolverComponent(solver=_Constant(), spec=spec))
+    prob.setup()
+    prob.run_model()
+    assert float(prob.get_val("c.k")[0]) == 42.0
+
+
+# ---------------------------------------------------------------------------
+# The two surfaces must agree (D2, D3)
+# ---------------------------------------------------------------------------
+
+
+def test_calibration_factors_are_reachable_from_this_surface(spec):
+    """Regression: eta_cstar and eta_nozzle were pinned at 1.0 here.
+
+    They were in neither ``requires`` nor ``spec_inputs``, so the OpenMDAO path
+    could not run a calibrated model at all while ``api.evaluate(initial=...)``
+    could. Section 8 calls the factors first-class EngineState entries; they have
+    to be first-class on both surfaces or the surfaces disagree.
+    """
+    from enginelab import api
+    from enginelab.core.state import EngineState
+
+    seeded = EngineState().with_values({"eta_cstar": 0.95, "eta_nozzle": 0.98})
+    direct = api.evaluate(spec, initial=seeded)
+
     prob = _problem(spec)
-    component = prob.model.engine.chemistry_frozen
-    assert component._input_names == ()
-    assert float(prob.get_val("gamma")[0]) == pytest.approx(
-        spec.propellant.gas.gamma
+    prob.set_val("eta_cstar", 0.95)
+    prob.set_val("eta_nozzle", 0.98)
+    prob.run_model()
+
+    assert float(prob.get_val("isp")[0]) == pytest.approx(
+        float(direct.get("isp")), rel=1e-12
     )
+    # And it must actually differ from the uncalibrated run, or the test is vacuous.
+    assert float(prob.get_val("isp")[0]) != pytest.approx(
+        float(api.evaluate(spec).get("isp")), rel=1e-9
+    )
+
+
+def test_confidence_labels_survive_onto_openmdao_variables(spec):
+    """Section 13 says EVERY output carries a confidence label.
+
+    OpenMDAO variables are bare floats, so the label rides on variable metadata
+    instead of the data flow. Confidence is a property of the quantity rather
+    than of a value, so it is known at setup and this is the honest place for it.
+    """
+    from enginelab import api
+
+    prob = _problem(spec)
+    meta = prob.model.get_io_metadata("output", metadata_keys=["tags"])
+    tags = {
+        name.rsplit(".", 1)[-1]: {
+            t.split(":")[-1] for t in m["tags"] if t.startswith("enginelab:confidence:")
+        }
+        for name, m in meta.items()
+    }
+
+    direct = api.evaluate(spec)
+    for key, confidence in ((k, direct.confidence_of(k)) for k in direct.values):
+        assert tags.get(key) == {confidence}, f"{key}: OM says {tags.get(key)}"
+
+
+def test_no_output_is_missing_a_confidence_tag(spec):
+    """Excludes ``_auto_ivc``: OpenMDAO surfaces every unconnected *input* as an
+    output of an auto-generated component. Those are design variables the caller
+    sets, not quantities this model computed, so a confidence label would be a
+    claim about someone else's number."""
+    prob = _problem(spec)
+    meta = prob.model.get_io_metadata("output", metadata_keys=["tags"])
+    unlabelled = [
+        name
+        for name, m in meta.items()
+        if not name.startswith("_auto_ivc")
+        and not any(t.startswith("enginelab:confidence:") for t in m["tags"])
+    ]
+    assert unlabelled == []
+
+
+def test_output_metadata_has_a_single_source_of_truth(spec):
+    """OUTPUT_META is what solve() returns, so the tags cannot drift from it."""
+    from enginelab.physics.nozzle.tier0_isentropic import IsentropicNozzle
+
+    solver = IsentropicNozzle()
+    assert set(solver.OUTPUT_META) == set(solver.provides)

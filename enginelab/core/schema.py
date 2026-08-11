@@ -264,4 +264,8 @@ class EngineSpec(_Frozen):
             key: (to_si(value, units[key]) if key in units and units[key] else value)
             for key, value in kwargs.items()
         }
-        return cls(**converted)
+        # mypy cannot see that the nested-model fields pass through untouched
+        # while only the scalars are converted; **kwargs into a pydantic model
+        # defeats it. pydantic validates all of this at runtime, which is the
+        # check that actually matters here.
+        return cls(**converted)  # type: ignore[arg-type]

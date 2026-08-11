@@ -1,4 +1,14 @@
-"""Content-addressed caching of solver results.
+"""Content addresses for solver results.
+
+**Scope: this module computes cache *keys*. It does not store anything.** There is
+no read/write layer here, and nothing in the package calls it yet.
+
+That is deliberate rather than unfinished. Tier 0 evaluates in ~0.035 ms, so
+there is nothing yet whose recomputation is worth avoiding; a store written now
+would be speculative code. Persistence and warm-start lookup arrive with
+``runtime/store.py`` alongside Tier 1, where a query costs seconds and caching
+starts to pay. What lives here is the part that is hard to get right and easy to
+get silently wrong -- deciding when two results are genuinely the same.
 
 **The key is derived from source, not from a version string.** A cache keyed on a
 hand-maintained ``Solver.version`` serves stale results the first time somebody
@@ -14,10 +24,11 @@ also invalidates.
 Third-party libraries are represented by their *distribution version*, not their
 source: hashing all of numpy on every call would cost more than the solve.
 
-Storage is on disk via ``diskcache`` when the ``[cache]`` extra is installed and
-in memory otherwise, so the base install works without it. The cache directory
-comes from ``platformdirs`` -- a library that writes into the consumer's working
-directory is not reusable.
+``cache_dir()`` resolves where a future store should write, via ``platformdirs``
+and overridable by environment variable. It is here because getting it wrong is a
+reusability defect -- a library that writes into a consumer's working directory
+is not importable in good conscience -- and because the answer should be settled
+once, before anything depends on it.
 """
 
 from __future__ import annotations

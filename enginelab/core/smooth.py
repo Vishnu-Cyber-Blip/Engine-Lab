@@ -30,6 +30,7 @@ import numpy as np
 
 __all__ = [
     "EPS",
+    "Numeric",
     "smooth_abs",
     "smooth_relu",
     "smooth_max",
@@ -39,11 +40,19 @@ __all__ = [
     "churchill_1977",
 ]
 
+#: What every primitive here accepts and returns.
+#:
+#: Complex is not an afterthought in this alias -- it is the point. Complex-step
+#: (R5) pushes an imaginary perturbation through these functions, so a signature
+#: narrowed to ``float`` would be a lie about the contract, and one a type
+#: checker would then enforce against the calling code.
+Numeric = float | complex | np.ndarray
+
 #: Default smoothing parameter. See R3 on selection.
 EPS = 1e-8
 
 
-def smooth_abs(x, eps: float = EPS):
+def smooth_abs(x: Numeric, eps: float = EPS) -> Numeric:
     """``|x|``, smoothed.
 
     ``sqrt(x**2 + eps**2)``. Exact for ``|x| >> eps``; rounds the corner at the
@@ -64,7 +73,7 @@ def smooth_abs(x, eps: float = EPS):
     return np.sqrt(x * x + eps * eps)
 
 
-def smooth_relu(x, eps: float = EPS):
+def smooth_relu(x: Numeric, eps: float = EPS) -> Numeric:
     """``max(x, 0)``, smoothed.
 
     ``(x + smooth_abs(x)) / 2``. Approaches ``x`` for ``x >> eps`` and ``0`` for
@@ -73,7 +82,7 @@ def smooth_relu(x, eps: float = EPS):
     return 0.5 * (x + smooth_abs(x, eps))
 
 
-def smooth_max(a, b, eps: float = EPS):
+def smooth_max(a: Numeric, b: Numeric, eps: float = EPS) -> Numeric:
     """``max(a, b)``, smoothed, via the shift identity ``max(a,b) = b + relu(a-b)``.
 
     Deliberately *not* LogSumExp. Naive LSE overflows, and the standard
@@ -88,12 +97,12 @@ def smooth_max(a, b, eps: float = EPS):
     return b + smooth_relu(a - b, eps)
 
 
-def smooth_min(a, b, eps: float = EPS):
+def smooth_min(a: Numeric, b: Numeric, eps: float = EPS) -> Numeric:
     """``min(a, b)``, smoothed, via ``min(a,b) = a - relu(a-b)``."""
     return a - smooth_relu(a - b, eps)
 
 
-def sigmoid(x, x0=0.0, width: float = 1.0):
+def sigmoid(x: Numeric, x0: Numeric = 0.0, width: float = 1.0) -> Numeric:
     """Smooth 0 -> 1 transition centred on ``x0``, reaching ~0.88 at ``x0 + width``.
 
     Written as ``(1 + tanh(z/2)) / 2`` rather than ``1 / (1 + exp(-z))``: they are
@@ -116,7 +125,9 @@ def sigmoid(x, x0=0.0, width: float = 1.0):
         return 0.5 * (1.0 + np.tanh(0.5 * (x - x0) / width))
 
 
-def blend(lo, hi, x, x0=0.0, width: float = 1.0):
+def blend(
+    lo: Numeric, hi: Numeric, x: Numeric, x0: Numeric = 0.0, width: float = 1.0
+) -> Numeric:
     """Blend smoothly from ``lo`` to ``hi`` as ``x`` passes ``x0``.
 
     The sanctioned replacement for ``np.where(x > x0, hi, lo)``. A genuine smooth
@@ -127,7 +138,7 @@ def blend(lo, hi, x, x0=0.0, width: float = 1.0):
     return lo + (hi - lo) * s
 
 
-def churchill_1977(Re, eD):
+def churchill_1977(Re: Numeric, eD: Numeric) -> Numeric:
     """Darcy friction factor, Churchill (1977), spanning all flow regimes.
 
     Analytically continuous across the laminar-turbulent transition and includes

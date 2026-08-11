@@ -73,6 +73,41 @@ def test_mach_inversion_stays_finite_outside_the_design_box(eps):
     assert np.isfinite(mach) and mach >= 1.0
 
 
+@pytest.mark.parametrize("eps", [0.9, 0.7, 0.6065, 0.6, 0.5, 0.1, 1e-9])
+@pytest.mark.parametrize("gamma", [1.10, 1.21, 1.40])
+def test_mach_inversion_is_finite_below_an_area_ratio_of_one(eps, gamma):
+    """Regression: this returned NaN below eps = e**-0.5 ~ 0.607.
+
+    The starting guess took the square root of ``2*ln(eps) + 1``, which goes
+    negative there. An optimizer honouring its bounds never reaches it, but R1
+    is categorical about every input, and this was the one place it did not hold.
+    """
+    mach = mach_from_area_ratio(eps, gamma)
+    assert np.isfinite(mach), f"NaN at eps={eps}, gamma={gamma}"
+    assert mach == pytest.approx(1.0, abs=1e-3), (
+        "an area ratio at or below 1 is the throat, so M -> 1 is the answer"
+    )
+
+
+def test_flooring_at_the_throat_does_not_touch_the_design_range():
+    """The R2 tension, pinned: the floor must be inert wherever designs live.
+
+    ``smooth_relu`` is the identity to machine precision for eps >= 3, so the
+    derivative the optimizer sees is unchanged. Only below eps = 1, where no
+    supersonic root exists, does it do anything.
+    """
+    for eps in (3.0, 40.0, 200.0):
+        assert area_ratio_of_mach(mach_from_area_ratio(eps, 1.21), 1.21) == pytest.approx(
+            eps, rel=1e-12
+        )
+    # Derivative is still exactly the analytic one inside the box.
+    analytic = mach_from_area_ratio(complex(40.0, H), 1.21).imag / H
+    central = (
+        mach_from_area_ratio(40.0 + 1e-4, 1.21) - mach_from_area_ratio(40.0 - 1e-4, 1.21)
+    ) / 2e-4
+    assert analytic == pytest.approx(central, rel=1e-7)
+
+
 def test_mach_inversion_is_differentiable():
     """Complex-step propagates through the fixed-count Newton exactly."""
     analytic = mach_from_area_ratio(complex(40.0, H), 1.21).imag / H

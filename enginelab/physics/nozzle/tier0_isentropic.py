@@ -15,6 +15,7 @@ from __future__ import annotations
 import numpy as np
 
 from enginelab.core.schema import EngineSpec
+from enginelab.core.smooth import Numeric, smooth_relu
 from enginelab.core.state import EngineState, QuantityMeta
 
 #: Standard gravity, for the conventional definition of specific impulse [m/s^2].
@@ -32,7 +33,7 @@ G0 = 9.80665
 NEWTON_STEPS = 12
 
 
-def vandenkerckhove(gamma):
+def vandenkerckhove(gamma: Numeric) -> Numeric:
     """Gamma function of ideal rocket theory, ``sqrt(g) (2/(g+1))^((g+1)/(2(g-1)))``.
 
     Dimensionless. Relates c*, throat area and mass flow.
@@ -42,14 +43,16 @@ def vandenkerckhove(gamma):
     )
 
 
-def area_ratio_of_mach(mach, gamma):
+def area_ratio_of_mach(mach: Numeric, gamma: Numeric) -> Numeric:
     """``Ae/At`` for a given exit Mach number. Isentropic, dimensionless."""
     return (1.0 / mach) * (
         (2.0 + (gamma - 1.0) * mach * mach) / (gamma + 1.0)
     ) ** ((gamma + 1.0) / (2.0 * (gamma - 1.0)))
 
 
-def mach_from_area_ratio(eps, gamma, steps: int = NEWTON_STEPS):
+def mach_from_area_ratio(
+    eps: Numeric, gamma: Numeric, steps: int = NEWTON_STEPS
+) -> Numeric:
     """Invert the area-Mach relation for the supersonic branch.
 
     Newton in ``x = ln(M)``. Working in log space keeps ``M`` strictly positive
@@ -59,10 +62,29 @@ def mach_from_area_ratio(eps, gamma, steps: int = NEWTON_STEPS):
 
     The relation has two roots for any ``eps > 1``; the starting guess selects
     the supersonic one.
+
+    **Below ``eps = 1`` there is no root at all.** A converging-diverging nozzle
+    cannot have an area ratio under 1 -- ``Ae/At = 1`` *is* the throat, and it is
+    the minimum of the relation. So the target is floored at ``ln(eps) = 0``,
+    which sends any ``eps <= 1`` to ``M -> 1``: the correct limiting answer, not
+    a fudge. Without it the starting guess takes the square root of a negative
+    number and returns NaN below ``eps = e**-0.5 ~ 0.607``, which R1 forbids.
+
+    On the R2 tension, because it is real and worth naming rather than hiding:
+    the floor does zero the derivative with respect to ``eps`` below 1. That is
+    not a clamp concealing a valid design, it is the physics -- there is no
+    supersonic solution there for the gradient to point at. Above 1, where every
+    admissible design lives (the schema bounds ``eps >= 3``), ``smooth_relu`` is
+    the identity to machine precision and the derivative is untouched.
     """
+    # Floored at the throat; see the docstring on why this is not an R2 clamp.
+    target = smooth_relu(np.log(eps))
+
     # Supersonic starting guess. Only has to land in the right basin -- Newton
     # does the rest, and the residual is at machine precision within 5 steps.
-    x = np.log(1.0 + np.sqrt(2.0 * np.log(eps) + 1.0))
+    # The 1.1 keeps the start strictly off M = 1, where dA/dM vanishes and a
+    # Newton step would divide by zero.
+    x = np.log(1.1 + np.sqrt(smooth_relu(2.0 * target + 1.0)))
 
     exponent = (gamma + 1.0) / (2.0 * (gamma - 1.0))
     for _ in range(steps):
@@ -71,7 +93,7 @@ def mach_from_area_ratio(eps, gamma, steps: int = NEWTON_STEPS):
         residual = (
             -np.log(mach)
             + exponent * np.log((2.0 + (gamma - 1.0) * m2) / (gamma + 1.0))
-            - np.log(eps)
+            - target
         )
         # d(residual)/dM, then chain-ruled to x since M = exp(x).
         d_dmach = -1.0 / mach + ((gamma + 1.0) * mach) / (2.0 + (gamma - 1.0) * m2)
@@ -91,6 +113,9 @@ class IsentropicNozzle:
     #: not inferred: inferring it means parsing the body, and a wrong answer
     #: silently drops a derivative path.
     spec_requires = frozenset({"p_c", "eps", "area_throat"})
+    #: Correction factors this solver applies (section 8), declared so the
+    #: OpenMDAO bridge can expose them as inputs.
+    calibration_factors = frozenset({"eta_nozzle"})
     provides = frozenset(
         {
             "mach_exit",
@@ -105,6 +130,29 @@ class IsentropicNozzle:
             "thrust_residual",
         }
     )
+
+    #: Units and confidence per output, declared once. ``solve`` returns this
+    #: directly and the OpenMDAO bridge reads it for variable tags, so the two
+    #: public surfaces cannot disagree about what a number is worth.
+    #:
+    #: ``predicted`` throughout: these are first-principles isentropic relations.
+    #: Note that eta_nozzle multiplies several of them, so once calibration has
+    #: actually run these become correlated -- the label here describes the
+    #: underlying physics, which is what it is for while the factor is 1.0.
+    OUTPUT_META = {
+        "mach_exit": QuantityMeta("", "predicted", source="isentropic area-Mach"),
+        "p_exit": QuantityMeta("Pa", "predicted", source="isentropic expansion"),
+        "c_f": QuantityMeta("", "predicted", source="ideal rocket theory"),
+        "isp": QuantityMeta("s", "predicted", source="c* C_F / g0"),
+        "isp_vac": QuantityMeta("s", "predicted", source="c* C_F_vac / g0"),
+        "area_exit": QuantityMeta("m**2", "predicted", source="eps * A_t"),
+        "diameter_exit": QuantityMeta("m", "predicted", source="circular exit"),
+        "mdot": QuantityMeta("kg/s", "predicted", source="p_c A_t / c*"),
+        "thrust": QuantityMeta("N", "predicted", source="C_F p_c A_t"),
+        "thrust_residual": QuantityMeta(
+            "", "predicted", source="(F - F_target)/F_target; drive to zero"
+        ),
+    }
 
     def solve(self, spec: EngineSpec, state: EngineState) -> EngineState:
         """Compute nozzle performance. Always returns (R1).
@@ -162,10 +210,6 @@ class IsentropicNozzle:
 
         # Isp and c_F are first-principles isentropic relations: predicted.
         # eta_nozzle is a calibration factor, so anything it multiplies is
-        # correlated once calibration has actually run. Until then it is 1.0 and
-        # the label reflects the underlying physics.
-        physics = "predicted"
-
         return state.with_values(
             {
                 "mach_exit": mach_exit,
@@ -179,22 +223,9 @@ class IsentropicNozzle:
                 "thrust": thrust,
                 "thrust_residual": thrust_residual,
             },
-            {
-                "mach_exit": QuantityMeta("", physics, source="isentropic area-Mach"),
-                "p_exit": QuantityMeta("Pa", physics, source="isentropic expansion"),
-                "c_f": QuantityMeta("", physics, source="ideal rocket theory"),
-                "isp": QuantityMeta("s", physics, source="c* C_F / g0"),
-                "isp_vac": QuantityMeta("s", physics, source="c* C_F_vac / g0"),
-                "area_exit": QuantityMeta("m**2", physics, source="eps * A_t"),
-                "diameter_exit": QuantityMeta("m", physics, source="circular exit"),
-                "mdot": QuantityMeta("kg/s", physics, source="p_c A_t / c*"),
-                "thrust": QuantityMeta("N", physics, source="C_F p_c A_t"),
-                "thrust_residual": QuantityMeta(
-                    "", physics, source="(F - F_target)/F_target; drive to zero"
-                ),
-            },
+            self.OUTPUT_META,
         )
 
-    def compute_partials(self, spec: EngineSpec, state: EngineState):
+    def compute_partials(self, spec: EngineSpec, state: EngineState) -> None:
         """None: let OpenMDAO complex-step it (R5)."""
         return None

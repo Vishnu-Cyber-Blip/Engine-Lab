@@ -18,6 +18,8 @@ uncalibrated model saying so, not a claim of perfection.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from enginelab.core.schema import EngineSpec
 from enginelab.core.state import EngineState, QuantityMeta
 
@@ -39,7 +41,25 @@ class FrozenChemistry:
     #: Reads spec.propellant.gas, which is categorical and FIXED, so no
     #: optimizer-driven spec field reaches this solver.
     spec_requires: frozenset[str] = frozenset()
+    #: Correction factors this solver applies (section 8). Declared so the
+    #: OpenMDAO bridge can expose them as inputs; otherwise a calibrated model is
+    #: unreachable from that surface.
+    calibration_factors = frozenset({"eta_cstar"})
     provides = frozenset({"gamma", "mw", "t_c", "r_specific", "c_star"})
+
+    #: Units and confidence per output, declared once. ``solve`` builds its
+    #: metadata from this and the bridge reads it for OpenMDAO variable tags, so
+    #: there is no second copy to drift out of step.
+    #:
+    #: Everything here is ``correlated``: these values were handed to us on the
+    #: spec, not computed. They become ``predicted`` when props/cea.py lands.
+    OUTPUT_META = {
+        "gamma": QuantityMeta("", "correlated"),
+        "mw": QuantityMeta("kg/mol", "correlated"),
+        "t_c": QuantityMeta("K", "correlated"),
+        "r_specific": QuantityMeta("J/(kg K)", "correlated", source="R_universal / mw"),
+        "c_star": QuantityMeta("m/s", "correlated"),
+    }
 
     def solve(self, spec: EngineSpec, state: EngineState) -> EngineState:
         """Always returns; there is nothing here that can fail to converge (R1)."""
@@ -49,9 +69,16 @@ class FrozenChemistry:
         r_specific = R_UNIVERSAL / gas.mw
         c_star = gas.c_star_ideal * eta_cstar
 
-        # A caller-supplied value is not a prediction. Once CEA computes these,
-        # gamma/mw/t_c become "predicted" and this distinction disappears.
-        supplied = "correlated"
+        # Units and confidence come from OUTPUT_META; only the provenance string
+        # is per-evaluation, because it names where the caller's numbers came
+        # from and what was applied to them.
+        meta = dict(self.OUTPUT_META)
+        for key in ("gamma", "mw", "t_c"):
+            meta[key] = replace(meta[key], source=gas.source)
+        meta["c_star"] = replace(
+            meta["c_star"],
+            source=f"{gas.source}, corrected by eta_cstar={eta_cstar}",
+        )
 
         return state.with_values(
             {
@@ -61,21 +88,9 @@ class FrozenChemistry:
                 "r_specific": r_specific,
                 "c_star": c_star,
             },
-            {
-                "gamma": QuantityMeta("", supplied, source=gas.source),
-                "mw": QuantityMeta("kg/mol", supplied, source=gas.source),
-                "t_c": QuantityMeta("K", supplied, source=gas.source),
-                "r_specific": QuantityMeta(
-                    "J/(kg K)", supplied, source="R_universal / mw"
-                ),
-                "c_star": QuantityMeta(
-                    "m/s",
-                    supplied,
-                    source=f"{gas.source}, corrected by eta_cstar={eta_cstar}",
-                ),
-            },
+            meta,
         )
 
-    def compute_partials(self, spec: EngineSpec, state: EngineState):
+    def compute_partials(self, spec: EngineSpec, state: EngineState) -> None:
         """None: let OpenMDAO complex-step it (R5)."""
         return None

@@ -28,7 +28,7 @@ import logging
 from typing import Any, Iterable
 
 from enginelab.core.errors import MissingExtraError, SpecValidationError
-from enginelab.core.schema import DESIGN_VARIABLES, EngineSpec
+from enginelab.core.schema import DESIGN_VARIABLES, DesignVariable, EngineSpec
 from enginelab.core.state import EngineState
 
 __all__ = ["__version__", "evaluate", "as_om_group", "optimize", "design_variables"]
@@ -48,7 +48,7 @@ def _tier0_solvers() -> tuple[Any, ...]:
     return (FrozenChemistry(), IsentropicNozzle())
 
 
-def design_variables():
+def design_variables() -> tuple[DesignVariable, ...]:
     """The continuous design variables, with bounds and R6 scaling references.
 
     Returned as plain tuples so a consumer can build its own optimizer problem
@@ -107,7 +107,7 @@ def evaluate(
     return state
 
 
-def as_om_group(spec_template: EngineSpec):
+def as_om_group(spec_template: EngineSpec) -> Any:
     """Build an ``om.Group`` a consumer can embed as a subsystem.
 
     This is the better interface for a consumer already on OpenMDAO: derivatives
@@ -135,7 +135,7 @@ def optimize(
     objective: str = "stage_gross_mass",
     design_vars: Iterable[str] | None = None,
     constraints: Any = None,
-):
+) -> Any:
     """Optimize an engine design.
 
     The objective is **locked** to minimising stage gross mass at fixed thrust

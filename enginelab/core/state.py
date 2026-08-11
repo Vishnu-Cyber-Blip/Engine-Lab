@@ -191,7 +191,7 @@ class EngineState:
 
     # -- output boundary ----------------------------------------------------
 
-    def to_dataset(self):
+    def to_dataset(self) -> Any:
         """Convert to an ``xarray.Dataset`` for inspection, storage or plotting.
 
         Output boundary only -- never call this inside a solver. xarray is an

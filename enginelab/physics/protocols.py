@@ -68,6 +68,21 @@ class Solver(Protocol):
     #: flat design direction rather than as an error.
     spec_requires: frozenset[str]
 
+    #: Correction factors this solver reads from the state (section 8), e.g.
+    #: ``{"eta_cstar"}``. Declared rather than discovered, because the OpenMDAO
+    #: bridge must expose them as inputs at setup time: an undeclared factor is
+    #: pinned at its default on that surface while ``api.evaluate(initial=...)``
+    #: honours it, and the two public surfaces then disagree silently.
+    calibration_factors: frozenset[str]
+
+    #: ``{key: QuantityMeta}`` for everything in ``provides``, declared once as a
+    #: class attribute. ``solve`` builds its returned metadata from this, and the
+    #: bridge reads it to tag OpenMDAO variables -- so section 13's confidence
+    #: labels survive on both surfaces and there is no second copy to drift.
+    #: Per-evaluation provenance (which propellant, which factor value) is filled
+    #: in by ``solve``; units and confidence are static and live here.
+    OUTPUT_META: dict[str, object]
+
     def solve(self, spec: EngineSpec, state: EngineState) -> EngineState:
         """Advance the state.
 

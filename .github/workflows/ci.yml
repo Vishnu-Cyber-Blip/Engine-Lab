@@ -41,6 +41,11 @@ jobs:
         # A gate that only runs on one developer's machine is not a gate.
         run: python scripts/check_rules.py enginelab
 
+      - name: Type check
+        # The wheel ships py.typed. This is what stops that being a claim nobody
+        # verified, which is how requires-python = ">=3.11" stayed false.
+        run: python -m mypy
+
       - name: Record the resolved dependency set
         # The matrix resolves different scientific stacks per Python version --
         # numpy and scipy both require >=3.12 for their current releases -- so a
