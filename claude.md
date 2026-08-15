@@ -585,9 +585,15 @@ These govern what the code reports, not just what it computes. Violating them pr
 
 ```
 [x] Repository and package name           `enginelab`, CONFIRMED. Free on PyPI.
-[ ] Which two propellant pairs to start with
-        -> blocks props/cea.py and therefore the first REGRESSION validation
-           (section 11.1). Tier 0 is built propellant-agnostic to defer this.
+[x] Which two propellant pairs to start with   LOX/RP-1 and N2O4/MMH, CONFIRMED.
+        -> One cryogenic, one storable. The storable pair is the realistic
+           pressure-fed case, which is what this module actually models
+           (section 13: pressure-fed only), so a purely cryogenic pair set would
+           have validated against a class of engine explicitly out of scope.
+        -> CoolProp has no RP-1: props/resolve.py maps it to n-dodecane and MUST
+           log the substitution (section 10).
+        -> Unblocks props/cea.py and therefore the first REGRESSION validation
+           (section 11.1). Tier 0 remains propellant-agnostic by construction.
 [~] Whether the parent project uses OpenMDAO
         -> NO LONGER BLOCKING. The package targets more than one consumer, so
            both surfaces ship regardless (section 7). Affects documentation
