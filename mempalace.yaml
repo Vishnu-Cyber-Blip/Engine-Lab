@@ -1,9 +1,18 @@
+# Room map for the enginelab / Engine-Lab project.
+#
+# Rooms route mined files by keyword. Keep them few and meaningfully distinct --
+# a room that catches everything is the same as no room at all. Re-run
+# `python -m mempalace mine . --wing rps --agent claude` after substantive work;
+# it upserts idempotently, so re-mining does not duplicate.
 wing: rps
 rooms:
 - name: rules
   description: >-
-    The CLAUDE.md directive and the machine gate that enforces it. R1-R10,
-    the scope gate, honesty requirements, and check_rules.py with its tests.
+    The CLAUDE.md directive and the machine gate that enforces it: rules R1-R10,
+    the scope gate, the __DIFFERENTIATED__ module flag, exemption syntax, and
+    scripts/check_rules.py with its own test suite. Also the honesty
+    requirements in section 13 -- confidence labels, uncertainty bands, and what
+    the module explicitly refuses to predict.
   keywords:
   - CLAUDE.md
   - rule
@@ -16,12 +25,24 @@ rooms:
   - scope
   - prohibited
   - enforcement
+  - honesty
+  - confidence label
+  - screening_only
 
 - name: decisions
   description: >-
-    Resolved design decisions and the measurements that settled them:
-    Churchill vs fluids, the xarray complex-cast finding, the throat-area
-    reformulation, check_partials step scaling, and the open questions.
+    Resolved design decisions and the evidence that settled them: Churchill
+    reimplemented because fluids uses math.log, the xarray silent complex-cast
+    finding, the throat-area R9 reformulation after a property test found NaN,
+    check_partials step scaling, the Python 3.11 dataclass break, and the six
+    defects in the original rule checker.
+
+    Also carries what is NOT built yet and why: section 15's open decisions, the
+    design variables and constraints that are declared but inert, and everything
+    the Definition of Done reports as unmet. (This was briefly a separate
+    "roadmap" room. Nothing routed to it -- no file in the repo is primarily
+    roadmap content, since the milestones live as GitHub issues -- and an empty
+    room is a promise the map does not keep.)
   keywords:
   - decision
   - trade-off
@@ -29,13 +50,23 @@ rooms:
   - benchmark
   - conflict
   - amendment
-  - open question
   - rationale
+  - defect
+  - regression
+  - why
+  - open decision
+  - roadmap
+  - not implemented
+  - unmet
+  - inert
+  - future
 
 - name: physics
   description: >-
-    Engine physics: ideal rocket theory, the Tier-0 nozzle and chemistry,
-    the C1 smooth primitives, Churchill friction, and the solver protocol.
+    Engine physics and the differentiable numerics: ideal rocket theory, the
+    Tier-0 isentropic nozzle and frozen chemistry, the C1 smooth primitives,
+    Churchill friction, the solver protocol, and the fidelity/correction-factor
+    scheme that links the tiers.
   keywords:
   - nozzle
   - isentropic
@@ -52,12 +83,17 @@ rooms:
   - complex-step
   - derivative
   - solver
+  - fidelity
+  - tier
+  - correction factor
+  - calibration
 
 - name: core
   description: >-
-    The core spine: schema and design variables, EngineState with its
-    confidence labels and uncertainty bands, units, registry, cache
-    invalidation, and error types.
+    The core spine: EngineSpec and the design-variable table with its R6 scaling
+    references, EngineState with confidence labels and uncertainty bands, the
+    pint registry, entry-point solver registry and graph ordering, and cache
+    fingerprinting over the transitive source closure.
   keywords:
   - EngineSpec
   - EngineState
@@ -71,12 +107,14 @@ rooms:
   - confidence
   - uncertainty
   - pydantic
+  - requires
+  - provides
 
 - name: packaging
   description: >-
-    Reusability as an installable module: optional extras, lazy imports,
-    the no-extras acceptance criterion, the public API surface, and the
-    OpenMDAO bridge.
+    Shipping it as a reusable module: optional dependency extras, lazy imports,
+    the no-extras acceptance criterion, the public api surface, the OpenMDAO
+    bridge, PyPI publishing via trusted publishing, CI, mypy and py.typed.
   keywords:
   - pyproject
   - extra
@@ -88,6 +126,14 @@ rooms:
   - package
   - dependency
   - lazy
+  - PyPI
+  - wheel
+  - CI
+  - workflow
+  - mypy
+  - py.typed
+  - licence
+  - Apache
 
 - name: general
   description: Anything that does not belong in the rooms above.
