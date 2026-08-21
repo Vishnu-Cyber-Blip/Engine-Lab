@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import datetime as _dt
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 
@@ -177,8 +178,18 @@ def _observe(
 
 
 def _physical(name: str, fitted: np.ndarray) -> np.ndarray:
-    """Invert the fitted log variable back to the physical quantity."""
-    return np.exp(fitted) + 1.0 if name == "gamma" else np.exp(fitted)
+    """Invert the fitted log variable back to the physical quantity.
+
+    The ``cast`` is not decoration, and removing it will break CI on one row
+    only. ``np.exp(x) + 1.0`` is typed precisely by numpy 2.5's stubs but falls
+    back to ``Any`` under 2.4's, and mypy's ``no-any-return`` then fires. numpy
+    2.5 requires Python >= 3.12, so the **3.11 CI row resolves 2.4 and fails
+    while every other row passes** -- which looks like a Python-version problem
+    and is actually a stub-version one. Reproduced on 3.13 by pinning numpy
+    2.4.6, so the diagnosis is measured rather than inferred.
+    """
+    value = np.exp(fitted) + 1.0 if name == "gamma" else np.exp(fitted)
+    return cast(np.ndarray, value)
 
 
 def fit_pair(pair: str, config: FitConfig | None = None) -> FittedTable:
