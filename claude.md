@@ -613,6 +613,25 @@ These govern what the code reports, not just what it computes. Violating them pr
 [ ] SU2 vs OpenFOAM for eventual Tier 3   (license implications differ)
 [ ] Wall material set and property sources
 [ ] Target reliability level for the constraint back-off procedure
+[ ] Whether section 9's `L*` upper bound of 1.5 m should rise
+        L* is a LENGTH (chamber volume / throat area), so it scales with engine
+        size, while the bound is fixed. Measured: over a uniform sample of
+        section 9's own box, 1194 of 4000 points (29.8%) leave no room for a
+        cylindrical chamber at all -- the contraction alone consumes the whole
+        budget. Past ~360 mm throat diameter at eps_c = 6 it is unreachable.
+        The bound is implicitly a small-engine bound, which is defensible for a
+        pressure-fed module but is nowhere stated. `physics/geometry/contour.py`
+        handles it honestly (smooth floor, `chamber_degenerate` flag) rather
+        than working around it. See docs/DECISIONS.md D14.
+[ ] Citable primary sources for two pieces of nozzle geometry
+        (a) Throat arc radii. Shipped as GeometrySpec fields defaulting to
+            1.5 R_t / 0.382 R_t, but the source that states them calls them
+            rules of thumb and the SSME uses 0.494 R_t against a literature
+            range of 0.5-1.5. Recorded as CONVENTION, not verified citation.
+        (b) Rao's theta_n / theta_e wall-angle chart. Exists only as a graph,
+            so no table ships and the divergent section is an exact cone unless
+            the caller supplies the angles. Section 14 forbids inventing them
+            and R3 bans np.interp on raw tables regardless. See D12.
 [x] EngineState in-loop container          RESOLVED BY MEASUREMENT, not preference.
         Decision rule was: dataclass if Dataset construction exceeds ~10% of the
         10 ms Tier-0 budget, or if complex dtypes do not round-trip.
