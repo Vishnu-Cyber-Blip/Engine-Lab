@@ -296,7 +296,16 @@ D  props/surrogate.py       smooth fits, EVALUATION ONLY — THE ONLY props     
 D  physics/protocols.py     Solver protocol. WRITE THIS FIRST.                typing, core
 D  physics/chemistry/       equilibrium.py, frozen.py                         core, props.surrogate
 D  physics/nozzle/          tier0_isentropic.py, tier1_moc.py, rao.py,        core, props.surrogate
-                            separation.py
+                            separation.py. rao.py owns the DIVERGENT
+                            section only: an exact cone by default, a Rao
+                            parabola when the caller supplies theta_n and
+                            theta_e. Those angles exist only as a digitised
+                            chart, so no table ships — see section 14.
+D  physics/geometry/        contour.py — the full station profile from the     core, physics.nozzle
+                            injector face to the exit, plus the per-station
+                            channel layout. THE HANDOFF TO A GEOMETRY
+                            KERNEL. Emits arrays, not scalars; owns where the
+                            wall goes, never how a solid is built.
 D  physics/cooling/         bartz.py, regen_1d.py, roughness.py,              core, props.surrogate
                             cht_fem.py [INTERFACE ONLY]
 D  physics/feed/            injector.py, network.py                           core, props.surrogate,
@@ -483,12 +492,15 @@ Library-specific facts that will produce wrong code if assumed otherwise.
 | Trap | Consequence | Required handling |
 |---|---|---|
 | `rocketcea` is NOT thread-safe (Fortran module globals) | Corrupted results under threading, non-deterministic | `runtime/executor.py` MUST use processes. Never `ThreadPoolExecutor`. |
-| `rocketcea` needs a Fortran compiler at install | Install fails on clean machines | Document `gfortran` as a system prerequisite |
+| `rocketcea` ships **`win_amd64` wheels only** (checked against the PyPI API for 1.2.3: eight wheels, all Windows) | Windows installs with no compiler; Linux and macOS build from the sdist and fail without `gfortran`. The original entry here said the compiler was needed everywhere, which is backwards for the platform this project is developed on | Document `gfortran` as a prerequisite **on Linux/macOS only**. Fit offline and **commit the coefficients** (`props/_fitted.py`) so evaluation never needs rocketcea at all. Pin the CEA job in CI to the Windows row |
+| **CEA chamber properties have a phase-boundary kink**, exactly as CoolProp does | Fuel-rich LOX/RP-1 condenses solid carbon: `C(gr)` is 4.4% by mass at `mr_ratio = 0.30` and absent by 0.40, putting a derivative discontinuity at `mr_ratio ~= 0.34`. A polynomial fit stops converging there — measured, tripling the coefficient count barely moved the error and molar mass got *worse* (Gibbs oscillation) | R4's surrogate layer is the answer: smooth **through** it, since an optimizer stalls on a kink (R3). Record the residual per band rather than as a global RMS, which would hide it. Measured: 1.1e-2 in T_c inside the soot band against 1.9e-3 above it |
+| Reconstructing `gamma = 1 + exp(fit)` can yield **exactly 1.0** | Not underflow — *absorption*. Far outside the fitted box the excess reaches ~1e-57, eight orders below the 2.2e-16 spacing of 1.0, so the addition discards it. `gamma == 1` then puts a zero in every `(gamma - 1)` denominator downstream and `tier0_isentropic` returns NaN — an R1 violation one module away from its cause | Floor the excess with `core.smooth.smooth_max`. Found by a `hypothesis` probe, which is the point of section 11.5 |
 | `CoolProp` has no RP-1 | Silent wrong properties or a raised error | `props/resolve.py` maps RP-1 to n-dodecane surrogate; MUST log the substitution |
 | `CoolProp` is discontinuous at phase boundaries | Optimizer stalls on a kink | R4 surrogate layer |
 | `numba` cannot handle complex-step | Wrong or zero derivatives | Apply `@njit` only to non-differentiated paths |
 | `fluids` uses `from math import log, sqrt, ...` throughout | `TypeError: must be real number, not complex` the moment complex-step reaches it — including `Churchill_1977`, which R3 previously recommended | `fluids` is a VALIDATION-ONLY reference. Differentiated code uses `core/smooth.py`, which reimplements on numpy. See R3. |
 | numpy 2.x raises `TypeError` on assigning a complex value into a real array | Complex-step dies at the assignment (numpy 1.x silently discarded the imaginary part instead, which was worse) | Never preallocate and fill. R3 already bans in-place mutation; this is why. |
+| **Six numpy ufuncs reject complex outright**: `radians`, `degrees`, `deg2rad`, `rad2deg`, `arctan2`, `hypot` | `TypeError: ufunc ... not supported for the input types` the moment complex-step reaches one. Measured: every transcendental you would expect to be fussier — `sin`, `cos`, `tan`, `arctan`, `arcsin`, `sqrt`, `exp`, `log`, `power`, `sign` — is complex-safe, which is what makes this set so easy to walk into | The degree conversions are the dangerous ones: rocketry quotes every wall and cone angle in degrees, so converting is the first thing any geometry routine does. Use `core.smooth.deg_to_rad`, which is a multiplication. For `arctan2` use `np.arctan(y/x)` where the sign of `x` is known; for `hypot`, `np.sqrt(x*x + y*y)` |
 | **`xarray` does NOT inherit that protection.** Assigning a complex value into a real `DataArray` emits a `ComplexWarning` and silently discards the imaginary part | A silently ZERO derivative — the worst R5 failure available, because nothing raises and the optimizer just sees a flat direction | `EngineState` is a plain frozen dataclass in the loop. xarray appears at the OUTPUT boundary only (`to_dataset()`), behind the `[xr]` extra so the hot path cannot come to depend on it. |
 | `pint` raises on operations between Quantities of different registries | Every `Quantity` crossing into a consumer with its own registry fails | `core/units.py` uses `get_application_registry()`, not `UnitRegistry()`. See R7. |
 | `pyoptsparse` is not installable from PyPI | Section 9's SLSQP escalation path silently unavailable | conda-forge or source build. Document before relying on it. |

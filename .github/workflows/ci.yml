@@ -21,8 +21,12 @@ jobs:
         python: ["3.11", "3.12", "3.13"]
         include:
           # The project is developed on Windows; keep one job honest about it.
+          # This is also the ONLY row that can install rocketcea: it publishes
+          # win_amd64 wheels only, so every other row would need gfortran built
+          # from sdist just to run the surrogate-vs-CEA check.
           - os: windows-latest
             python: "3.13"
+            extras: "test,om,xr,cea"
     steps:
       - uses: actions/checkout@v5
 
@@ -31,11 +35,21 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
 
-      - name: Install with test and OpenMDAO extras
-        # Not [all]: rocketcea needs a Fortran compiler, and CEA is not on any
-        # code path yet. Adding it here would make CI fail for a reason that has
-        # nothing to do with the change under test.
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[test,om,xr]"
+      - name: Install
+        # Defaults to no [cea]; the Windows row overrides it above. The
+        # surrogate-vs-rocketcea test importorskips, so the Linux rows skip that
+        # one test and still exercise every other code path -- the fitted
+        # coefficients are committed, so evaluation never needs rocketcea.
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[${{ matrix.extras || 'test,om,xr' }}]"
+
+      - name: Confirm the CEA reference is actually present on this row
+        if: matrix.os == 'windows-latest'
+        # Guards against the check silently degrading to a skip everywhere, which
+        # would leave the surrogate unverified against its own source.
+        run: python -c "import rocketcea; print('rocketcea', rocketcea.__version__)"
 
       - name: CLAUDE.md rule check (R1-R10)
         # A gate that only runs on one developer's machine is not a gate.

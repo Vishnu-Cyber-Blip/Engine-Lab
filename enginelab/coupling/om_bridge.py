@@ -60,20 +60,31 @@ class SolverComponent(om.ExplicitComponent):
             self.add_input(key, val=default)
         names += sorted(factors)
 
+        declared = _declared_meta(solver, self.options["spec"])
         for key in sorted(solver.provides):
-            self.add_output(key, **self._output_metadata(solver, key))
+            self.add_output(key, **self._output_metadata(declared, key))
 
         self._input_names = tuple(names)
 
     @staticmethod
-    def _output_metadata(solver: Any, key: str) -> dict[str, Any]:
+    def _output_metadata(declared: dict[str, Any], key: str) -> dict[str, Any]:
         """Carry section 13's confidence label onto the OpenMDAO variable.
 
-        Confidence is a property of the *quantity*, not of a particular value, so
-        it is known at setup and belongs in variable metadata rather than in the
-        data flow -- which is fortunate, because OpenMDAO variables are bare
-        floats and could not carry it otherwise. Without this, "every output MUST
-        carry a confidence label" holds for ``api.evaluate`` and fails here.
+        Confidence is fixed for the life of the problem, so it is known at setup
+        and belongs in variable metadata rather than in the data flow -- which is
+        fortunate, because OpenMDAO variables are bare floats and could not carry
+        it otherwise. Without this, "every output MUST carry a confidence label"
+        holds for ``api.evaluate`` and fails here.
+
+        Note "fixed for the life of the problem", not "a property of the quantity
+        alone". ``chemistry.frozen`` labels its outputs ``predicted`` when they
+        come from the CEA surrogate and ``correlated`` when the caller overrode
+        them with ``PropellantSpec.gas`` -- the label follows the *source*, per
+        section 13. That choice is categorical and FIXED during optimization, so
+        resolving it once at setup is exact, not an approximation. It does mean
+        the metadata must be asked for **with the spec**; reading the static
+        class attribute alone reintroduces the disagreement between the two public
+        surfaces that this method exists to prevent.
 
         The unit goes in a tag rather than OpenMDAO's ``units=``. Ours are pint
         strings (``J/(kg K)``, ``m**2``); OpenMDAO has its own unit system with
@@ -81,7 +92,7 @@ class SolverComponent(om.ExplicitComponent):
         precisely the class of error R7 exists to prevent. One source of truth,
         recorded verbatim, converted deliberately if anyone needs it.
         """
-        meta = getattr(solver, "OUTPUT_META", {}).get(key)
+        meta = declared.get(key)
         if meta is None:
             return {"val": 1.0}
         return {
@@ -116,6 +127,21 @@ class SolverComponent(om.ExplicitComponent):
 
         for key in solver.provides:
             outputs[key] = result.get(key)
+
+
+def _declared_meta(solver: Any, spec: EngineSpec) -> dict[str, Any]:
+    """The solver's output metadata for this spec.
+
+    Prefers ``solver.output_meta(spec)`` where a solver defines it, because some
+    labels legitimately depend on the spec (see ``_output_metadata``). Falls back
+    to the static ``OUTPUT_META`` for solvers whose labels genuinely are constant,
+    which is most of them -- so implementing the hook stays optional and the
+    protocol keeps its single declaration point.
+    """
+    hook = getattr(solver, "output_meta", None)
+    if callable(hook):
+        return dict(hook(spec))
+    return dict(getattr(solver, "OUTPUT_META", {}))
 
 
 def _spec_with(spec: EngineSpec, spec_inputs: dict[str, str], inputs: Any) -> EngineSpec:

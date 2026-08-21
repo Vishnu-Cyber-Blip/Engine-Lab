@@ -29,12 +29,14 @@ from enginelab.core.schema import (  # noqa: E402
 
 @pytest.fixture
 def gas() -> GasProperties:
-    """LOX/RP-1-ish chamber gas.
+    """LOX/RP-1-ish chamber gas, as a caller-supplied **override**.
 
-    Hand-supplied, not computed: until props/cea.py exists these are an input.
     Values are representative rather than authoritative, so they are used for
     structural and analytic-limit tests only -- never as a regression reference.
-    Reproducing a published engine has to wait for CEA.
+
+    Anything built on this fixture exercises the override path and is therefore
+    labelled ``correlated``. The surrogate path, which is the default and is
+    labelled ``predicted``, is exercised by ``spec_surrogate`` below.
     """
     return GasProperties(
         gamma=1.21,
@@ -63,4 +65,21 @@ def spec(gas: GasProperties) -> EngineSpec:
         ),
         geometry=GeometrySpec(eps=40.0, l_star=1.1, eps_c=6.0, pct_bell=80.0),
         channels=ChannelSpec(n_channels=112.0, w_frac=0.5, ar_ch=3.0, t_w=1.0e-3),
+    )
+
+
+@pytest.fixture
+def spec_surrogate(spec: EngineSpec) -> EngineSpec:
+    """The same design point with ``gas`` unset, so properties come from CEA.
+
+    ``mr_stoich`` is CEA's own value at equivalence ratio 1, not the rounded 3.4
+    used above -- the rounded one is deliberately left in ``spec`` so the
+    mismatch warning has something to fire on.
+    """
+    return spec.model_copy(
+        update={
+            "propellant": PropellantSpec(
+                fuel="RP-1", oxidiser="LOX", mr_stoich=3.403149, gas=None
+            )
+        }
     )

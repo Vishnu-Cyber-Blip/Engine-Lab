@@ -23,8 +23,16 @@ __all__ = ["build_tier0_group", "TIER0_SPEC_INPUTS"]
 
 #: EngineSpec fields the optimizer drives, as OpenMDAO input name -> dotted path.
 #: Only what the Tier-0 chain actually reads; the rest stay fixed on the spec.
+#:
+#: ``mr_ratio`` became live when the CEA surrogate landed. Before that, gamma and
+#: c* were constants the caller typed on the spec, so mixture ratio moved nothing
+#: and exposing it would have handed the optimizer a design direction with an
+#: identically zero gradient. It now drives every chamber property and therefore
+#: Isp and thrust -- which is the whole point of computing properties rather than
+#: being told them.
 TIER0_SPEC_INPUTS = {
     "p_c": "p_c",
+    "mr_ratio": "mr_ratio",
     "eps": "geometry.eps",
     "area_throat": "area_throat",
 }

@@ -1,9 +1,15 @@
 # Room map for the enginelab / Engine-Lab project.
 #
 # Rooms route mined files by keyword. Keep them few and meaningfully distinct --
-# a room that catches everything is the same as no room at all. Re-run
-# `python -m mempalace mine . --wing rps --agent claude` after substantive work;
-# it upserts idempotently, so re-mining does not duplicate.
+# a room that catches everything is the same as no room at all, and a room that
+# catches nothing is a promise the map does not keep. After editing this file,
+# re-mine and CHECK the per-room counts; delete any room that routed nothing.
+#
+#   python -m mempalace sync . --wing rps --dry-run   # then --apply
+#   python -m mempalace mine . --wing rps --agent claude
+#
+# sync first -- it prunes drawers for files that were deleted or became
+# gitignored, which mine alone will not do. Mining upserts idempotently.
 wing: rps
 rooms:
 - name: rules
@@ -34,11 +40,13 @@ rooms:
     Resolved design decisions and the evidence that settled them: Churchill
     reimplemented because fluids uses math.log, the xarray silent complex-cast
     finding, the throat-area R9 reformulation after a property test found NaN,
-    check_partials step scaling, the Python 3.11 dataclass break, and the six
-    defects in the original rule checker.
+    check_partials step scaling, the Python 3.11 dataclass break, the six
+    defects in the original rule checker, rocketcea shipping Windows-only
+    wheels, the LOX/RP-1 soot kink that no polynomial can follow, and the six
+    numpy ufuncs that reject complex input.
 
     Also carries what is NOT built yet and why: section 15's open decisions, the
-    design variables and constraints that are declared but inert, and everything
+    design variables that shape geometry but move no objective, and everything
     the Definition of Done reports as unmet. (This was briefly a separate
     "roadmap" room. Nothing routed to it -- no file in the repo is primarily
     roadmap content, since the milestones live as GitHub issues -- and an empty
@@ -60,13 +68,17 @@ rooms:
   - unmet
   - inert
   - future
+  - trap
+  - unverified
 
 - name: physics
   description: >-
     Engine physics and the differentiable numerics: ideal rocket theory, the
-    Tier-0 isentropic nozzle and frozen chemistry, the C1 smooth primitives,
+    Tier-0 isentropic nozzle, the area-Mach inversion, the C1 smooth primitives,
     Churchill friction, the solver protocol, and the fidelity/correction-factor
-    scheme that links the tiers.
+    scheme that links the tiers. Thermal and fluid physics are NOT here because
+    they are not built -- Bartz, regen cooling and the feed network are open
+    issues.
   keywords:
   - nozzle
   - isentropic
@@ -75,11 +87,12 @@ rooms:
   - c_star
   - mach
   - area ratio
-  - chamber
-  - combustion
+  - expansion
   - churchill
   - friction
   - smooth
+  - relu
+  - sigmoid
   - complex-step
   - derivative
   - solver
@@ -88,10 +101,73 @@ rooms:
   - correction factor
   - calibration
 
+- name: properties
+  description: >-
+    Combustion gas properties and how they are obtained: the rocketcea wrapper,
+    the offline Chebyshev fit, the committed coefficients, propellant-name
+    resolution, and the frozen-chemistry solver that reads them. Carries the
+    soot-kink finding -- condensed carbon puts a real derivative discontinuity
+    in fuel-rich LOX/RP-1 that the fit deliberately smooths through -- and the
+    recorded per-band tolerances that make that honest.
+  keywords:
+  - CEA
+  - rocketcea
+  - surrogate
+  - propellant
+  - LOX
+  - RP-1
+  - N2O4
+  - MMH
+  - oxidiser
+  - mixture ratio
+  - stoichiometric
+  - gamma
+  - molar mass
+  - chamber temperature
+  - chebyshev
+  - fit
+  - coefficient
+  - soot
+  - kink
+  - envelope
+  - predicted
+
+- name: geometry
+  description: >-
+    The station profile and everything that consumes it: the chamber,
+    contraction, throat arcs and divergent section, the per-station cooling
+    channel layout, and the handoff to an external geometry kernel. Covers why
+    the Rao wall-angle chart is not shipped, why the divergent section is an
+    exact cone by default, and why a kernel must never sit inside the optimizer
+    loop.
+  keywords:
+  - contour
+  - station
+  - profile
+  - wall
+  - channel
+  - land
+  - throat arc
+  - bell
+  - cone
+  - Rao
+  - parabola
+  - L_star
+  - contraction
+  - PicoGK
+  - kernel
+  - viewport
+  - mesh
+  - revolve
+  - LPBF
+  - printable
+  - monolithic
+
 - name: core
   description: >-
     The core spine: EngineSpec and the design-variable table with its R6 scaling
-    references, EngineState with confidence labels and uncertainty bands, the
+    references, the separation of optimizer-driven variables from fixed shape
+    conventions, EngineState with confidence labels and uncertainty bands, the
     pint registry, entry-point solver registry and graph ordering, and cache
     fingerprinting over the transitive source closure.
   keywords:
@@ -99,6 +175,8 @@ rooms:
   - EngineState
   - schema
   - design variable
+  - validator
+  - convention
   - units
   - pint
   - registry
@@ -113,14 +191,16 @@ rooms:
 - name: packaging
   description: >-
     Shipping it as a reusable module: optional dependency extras, lazy imports,
-    the no-extras acceptance criterion, the public api surface, the OpenMDAO
-    bridge, PyPI publishing via trusted publishing, CI, mypy and py.typed.
+    the no-extras acceptance criterion, the public api surface and what may
+    cross it, the OpenMDAO bridge, PyPI publishing via trusted publishing, CI,
+    mypy and py.typed.
   keywords:
   - pyproject
   - extra
   - install
   - import
   - api
+  - public surface
   - openmdao
   - group
   - package
@@ -134,6 +214,7 @@ rooms:
   - py.typed
   - licence
   - Apache
+  - JSON
 
 - name: general
   description: Anything that does not belong in the rooms above.

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import Any, NamedTuple
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from enginelab.core.units import to_si
 
@@ -97,16 +97,18 @@ class _Frozen(BaseModel):
 
 
 class GasProperties(BaseModel):
-    """Combustion gas properties at the chamber.
+    """Combustion gas properties at the chamber. **An override, not the default.**
 
-    **Supplied by the caller for now.** Until ``props/cea.py`` lands these are an
-    input, not a prediction, and anything derived from them inherits that: a
-    Tier-0 result computed from hand-supplied gamma and c* is only as good as
-    those numbers. The confidence label on downstream quantities reflects the
-    source, which is why ``source`` is required rather than optional.
+    Leave ``PropellantSpec.gas`` unset and the values are computed from the fitted
+    NASA CEA surrogate, and labelled ``predicted``. Supply this and your numbers
+    are used instead, and everything derived from them is labelled ``correlated``
+    -- because a value this package did not compute is only as good as whoever
+    typed it, and section 13 requires the output to say so rather than inherit an
+    unearned label.
 
-    Once CEA is wired in, these become computed and the label becomes
-    ``predicted``.
+    ``source`` is therefore required rather than optional: an override with no
+    stated provenance is exactly the confidently-wrong number section 13 exists to
+    prevent.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -122,19 +124,48 @@ class GasProperties(BaseModel):
 
 
 class PropellantSpec(_Frozen):
-    """A propellant pair. Categorical, therefore FIXED during optimization."""
+    """A propellant pair. Categorical, therefore FIXED during optimization.
+
+    Because it is fixed, an unfitted pair is a *setup* error rather than a
+    design-space one: the optimizer never varies it, so it cannot appear
+    mid-run. That is why resolution raises at the public boundary (``api``) while
+    R1 still holds everywhere the optimizer actually goes.
+    """
 
     fuel: str = Field(min_length=1)
     oxidiser: str = Field(min_length=1)
     mr_stoich: float = Field(
         gt=0.0,
-        description="Stoichiometric mixture ratio (oxidiser/fuel by mass) [-]",
+        description=(
+            "Stoichiometric mixture ratio (oxidiser/fuel by mass) [-]. Checked "
+            "against the value CEA reported when the surrogate was fitted; a "
+            "mismatch is flagged, because mr_ratio is a fraction of THIS number "
+            "and a different one silently shifts the whole mixture."
+        ),
     )
-    gas: GasProperties
+    gas: GasProperties | None = Field(
+        default=None,
+        description=(
+            "Optional override. Unset (the default) means gamma, molar mass, "
+            "chamber temperature and ideal c* come from the fitted CEA "
+            "surrogate and are labelled 'predicted'. Set it and your values are "
+            "used and labelled 'correlated'."
+        ),
+    )
 
 
 class GeometrySpec(_Frozen):
-    """Nozzle and chamber geometry."""
+    """Nozzle and chamber geometry.
+
+    Two kinds of field live here, and the distinction matters.
+
+    The first four are **design variables**: they appear in ``DESIGN_VARIABLES``
+    and an optimizer drives them. The rest are **shape conventions** -- choices a
+    designer makes once, which do not appear in ``DESIGN_VARIABLES`` and which no
+    optimizer varies. They are fields rather than buried constants because they
+    genuinely differ between engines, and because a number hardcoded inside a
+    solver is a number nobody can question.
+    """
 
     eps: float = Field(ge=3.0, le=200.0, description="Nozzle area ratio Ae/At [-]")
     l_star: float = Field(
@@ -144,6 +175,86 @@ class GeometrySpec(_Frozen):
     pct_bell: float = Field(
         ge=60.0, le=100.0, description="Rao bell length as % of a 15-deg cone [%]"
     )
+
+    # -- shape conventions, not design variables --------------------------
+    #
+    # The two arc radii are quoted as 1.5 R_t and 0.382 R_t in the Rao (1960)
+    # construction and are reproduced widely. The source that states them calls
+    # them *rules of thumb*, and real engines depart from them -- the SSME uses
+    # 0.494 R_t upstream against a literature range of 0.5-1.5 -- so they are
+    # defaults you can override, not constants anyone should trust blindly. The
+    # primary texts (Huzel & Huang, NASA SP-8120) were not readable end-to-end
+    # from here, so treat these as convention rather than as a verified citation.
+    r_arc_conv: float = Field(
+        default=1.5,
+        gt=0.0,
+        description="Convergent throat arc radius, as a multiple of throat radius [-]",
+    )
+    r_arc_div: float = Field(
+        default=0.382,
+        gt=0.0,
+        description="Divergent throat arc radius, as a multiple of throat radius [-]",
+    )
+    theta_conv: float = Field(
+        default=30.0,
+        gt=0.0,
+        lt=90.0,
+        description="Convergent cone half-angle [deg]. Convention; 25-45 deg is usual.",
+    )
+
+    # -- Rao wall angles: optional, because this package has no chart ------
+    #
+    # Supplying BOTH switches the divergent section from an exact cone to the
+    # thrust-optimised parabola. They are optional rather than defaulted because
+    # they exist only as a digitised graph (Rao 1961), and section 14 forbids
+    # inventing coefficients while R3 bans np.interp on raw tables inside a
+    # differentiated module. See physics/nozzle/rao.py.
+    theta_n: float | None = Field(
+        default=None,
+        gt=0.0,
+        lt=90.0,
+        description="Rao parabola initial wall angle [deg]. Needs theta_e too.",
+    )
+    theta_e: float | None = Field(
+        default=None,
+        ge=0.0,
+        lt=90.0,
+        description="Rao parabola exit wall angle [deg]. Must be less than theta_n.",
+    )
+
+    @model_validator(mode="after")
+    def _check_wall_angles(self) -> GeometrySpec:
+        """Reject a half-specified or inverted Rao contour, at the boundary.
+
+        On the R9 tension, because there is one: R9 says reformulate rather than
+        validate a *combination* of individually valid inputs, and the textbook
+        fix would be to parameterise as ``(theta_n, turn_angle > 0)``. That is
+        rejected here deliberately. These are not optimizer-driven -- they are
+        fixed shape conventions read off a chart, and the chart is published as
+        ``theta_n`` and ``theta_e``. Reparameterising would force every user to
+        convert published values by hand, which trades a caught error for a
+        silent one. R9's concern is a gradient flattened by a rejected design;
+        no gradient passes through here.
+
+        ``physics/nozzle/rao.py`` stays R1-safe regardless, so a spec built
+        around this validator still returns finite numbers.
+        """
+        supplied = (self.theta_n is not None, self.theta_e is not None)
+        if any(supplied) and not all(supplied):
+            raise ValueError(
+                "theta_n and theta_e must be given together: one without the "
+                "other does not define a Rao contour. Omit both for an exact "
+                "conical divergent section."
+            )
+        if self.theta_n is not None and self.theta_e is not None:
+            if self.theta_e >= self.theta_n:
+                raise ValueError(
+                    f"theta_e ({self.theta_e}) must be less than theta_n "
+                    f"({self.theta_n}): the wall turns inward from throat to "
+                    "exit, and equal angles are a cone, which you get by "
+                    "omitting both."
+                )
+        return self
 
 
 class ChannelSpec(_Frozen):

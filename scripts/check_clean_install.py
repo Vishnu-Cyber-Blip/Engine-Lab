@@ -51,17 +51,19 @@ for name in {forbidden!r}:
 
 from enginelab import api
 from enginelab.core.schema import (
-    ChannelSpec, EngineSpec, GasProperties, GeometrySpec, PropellantSpec,
+    ChannelSpec, EngineSpec, GeometrySpec, PropellantSpec,
 )
 
+# `gas` is deliberately UNSET, so chamber properties come from the committed CEA
+# surrogate. That is the guarantee under test: no rocketcea, no Fortran compiler,
+# and the properties are still CEA-derived rather than hand-typed. Supplying an
+# override here would have made this pass without ever loading the fit -- which
+# it previously did, and the `predicted` it printed was the nozzle's label, not
+# chemistry's.
 spec = EngineSpec(
     thrust_target=25_000.0, p_c=2.0e6, area_throat=6.6708e-3,
     mr_ratio=0.85, dp_inj_frac=0.2, p_ambient=0.0,
-    propellant=PropellantSpec(
-        fuel="RP-1", oxidiser="LOX", mr_stoich=3.4,
-        gas=GasProperties(gamma=1.21, mw=0.0234, t_c=3500.0,
-                          c_star_ideal=1800.0, source="clean-install probe"),
-    ),
+    propellant=PropellantSpec(fuel="RP-1", oxidiser="LOX", mr_stoich=3.403149),
     geometry=GeometrySpec(eps=40.0, l_star=1.1, eps_c=6.0, pct_bell=80.0),
     channels=ChannelSpec(n_channels=112.0, w_frac=0.5, ar_ch=3.0, t_w=1.0e-3),
 )
@@ -79,7 +81,8 @@ print("RESULT" + json.dumps({{
     "isp": float(result.get("isp")),
     "thrust": float(result.get("thrust")),
     "converged": result.converged,
-    "confidence": result.confidence_of("isp"),
+    "confidence": result.confidence_of("gamma"),
+    "gas_source": result.meta["gamma"].source,
     "om_error": om_error,
     "cwd_outside_repo": str(sys.path[0]),
 }}))
@@ -133,10 +136,20 @@ def main() -> int:
     if data["converged"] and data["isp"] > 0:
         print(
             f"  ok    Tier-0 evaluation ran: Isp = {data['isp']:.2f} s, "
-            f"thrust = {data['thrust']:.0f} N, confidence = {data['confidence']}"
+            f"thrust = {data['thrust']:.0f} N, chamber properties = {data['confidence']}"
         )
     else:
         print("  FAIL  Tier-0 evaluation did not produce a converged result")
+        ok = False
+
+    if data["confidence"] == "predicted" and "CEA surrogate" in data["gas_source"]:
+        print("  ok    chamber properties came from the committed CEA surrogate,")
+        print(f"        with no rocketcea and no Fortran compiler: {data['gas_source']}")
+    else:
+        print(
+            f"  FAIL  chamber properties were '{data['confidence']}' from "
+            f"{data['gas_source']!r}; the fitted surrogate was not exercised"
+        )
         ok = False
 
     if "MissingExtraError" in data["om_error"] and "enginelab[om]" in data["om_error"]:

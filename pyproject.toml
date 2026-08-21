@@ -52,8 +52,16 @@ Changelog = "https://github.com/Vishnu-Cyber-Blip/Engine-Lab/releases"
 # module-level import, or the no-extras acceptance test breaks.
 om = ["openmdao>=3.40"]
 
-# rocketcea needs a Fortran compiler at install time (gfortran) and fails on
-# clean machines -- CLAUDE.md section 10. That is exactly why it is an extra.
+# rocketcea is needed only to REGENERATE the property surrogates
+# (python -m enginelab.props.fit). The fitted coefficients are committed in
+# props/_fitted.py, so evaluation never needs this and a bare install still gets
+# CEA-derived properties.
+#
+# Checked against the PyPI API for 1.2.3: it publishes eight wheels and every one
+# is win_amd64. So Windows installs with no compiler, while Linux and macOS build
+# from the sdist and DO need gfortran -- the inverse of what CLAUDE.md section 10
+# said before this was measured. That is why the CEA job in CI is pinned to the
+# Windows row.
 cea = ["rocketcea>=1.2"]
 
 props = ["CoolProp>=6.6", "cantera>=3.0", "thermo>=0.3", "fluids>=1.0"]

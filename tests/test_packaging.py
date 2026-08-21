@@ -159,10 +159,17 @@ def test_to_dataset_carries_the_honesty_metadata(spec):
 
 
 def test_public_surface_is_small_and_stable():
-    """R10: one public surface. Growing this list is a deliberate act."""
+    """R10: one public surface. Growing this list is a deliberate act.
+
+    ``geometry`` was added deliberately, for a geometry kernel that is not
+    written in Python. It is the one entry here that returns plain data rather
+    than an ``EngineState`` or an ``om.Group``, precisely so nothing internal
+    crosses to a consumer that cannot import this package at all.
+    """
     assert set(api.__all__) == {
         "__version__",
         "evaluate",
+        "geometry",
         "as_om_group",
         "optimize",
         "design_variables",

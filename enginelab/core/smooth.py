@@ -31,6 +31,7 @@ import numpy as np
 __all__ = [
     "EPS",
     "Numeric",
+    "deg_to_rad",
     "smooth_abs",
     "smooth_relu",
     "smooth_max",
@@ -50,6 +51,28 @@ Numeric = float | complex | np.ndarray
 
 #: Default smoothing parameter. See R3 on selection.
 EPS = 1e-8
+
+
+def deg_to_rad(degrees: Numeric) -> Numeric:
+    """Degrees to radians, complex-safe.
+
+    **Use this instead of ``np.radians``.** Measured on numpy 2.x:
+    ``np.radians``, ``np.degrees``, ``np.deg2rad``, ``np.rad2deg``,
+    ``np.arctan2`` and ``np.hypot`` all raise
+    ``TypeError: ufunc ... not supported for the input types`` on a complex
+    argument, exactly as ``fluids`` does with ``math.log`` (section 10). Every
+    transcendental you would expect to be fussier -- ``sin``, ``cos``, ``tan``,
+    ``arctan``, ``sqrt``, ``exp``, ``log`` -- is complex-safe, which is what makes
+    this set so easy to walk into.
+
+    The degree conversions are the dangerous ones. Rocketry literature quotes
+    every wall angle, cone angle and gimbal limit in degrees, so converting is the
+    first thing any contour or geometry routine does, and reaching for
+    ``np.radians`` there kills complex-step at the very top of the call.
+
+    A multiplication has none of that problem, and is exact for the same inputs.
+    """
+    return degrees * (np.pi / 180.0)
 
 
 def smooth_abs(x: Numeric, eps: float = EPS) -> Numeric:
